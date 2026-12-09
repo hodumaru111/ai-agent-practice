@@ -328,6 +328,32 @@ function AgentPanel() {
   );
 }
 
+// Collapsible Tools section. Panels stay mounted so their state survives toggling; closing drops a frosted
+// "blind" over them before the height folds away, opening lifts the blind while the content comes into focus.
+// All motion is CSS (see .tools in styles.css); `inert` keeps the hidden panels out of focus and the a11y tree.
+function ToolsDrawer() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="tools" data-open={open}>
+      <button type="button" className="btn btn-glass tools-toggle" aria-expanded={open} aria-controls="tools-panel"
+              onClick={() => setOpen((v) => !v)}>
+        Tools · Agent · PDF · DB
+        <span className="tools-chevron" aria-hidden="true" />
+      </button>
+      <div id="tools-panel" className="tools-body" inert={!open}>
+        <div className="tools-inner">
+          <div className="tools-content">
+            <AgentPanel />
+            <DocumentRegistration />
+            <CrudPanel />
+          </div>
+          <span className="tools-blind" aria-hidden="true" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Backdrop() {
   return (
     <div className="backdrop" aria-hidden="true">
@@ -430,12 +456,7 @@ function App() {
           )}
         </section>
 
-        <details className="advanced">
-          <summary className="btn btn-glass">Tools · Agent · PDF · DB</summary>
-          <AgentPanel />
-          <DocumentRegistration />
-          <CrudPanel />
-        </details>
+        <ToolsDrawer />
       </main>
     </>
   );

@@ -18,6 +18,8 @@
   --glass-edge-a: rgba(255, 255, 255, 0.95);
   --glass-edge-b: rgba(255, 255, 255, 0.15);
   --glass-shine: rgba(255, 255, 255, 0.55);
+  --glass-glow: rgba(255, 255, 255, 0.16);
+  --blind-slat: rgba(255, 255, 255, 0.35);
   --shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.28), 0 2px 8px rgba(15, 23, 42, 0.06);
 
   --field-bg: rgba(255, 255, 255, 0.66);
@@ -57,6 +59,8 @@
     --glass-edge-a: rgba(255, 255, 255, 0.35);
     --glass-edge-b: rgba(255, 255, 255, 0.04);
     --glass-shine: rgba(255, 255, 255, 0.12);
+    --glass-glow: rgba(255, 255, 255, 0.045);
+    --blind-slat: rgba(255, 255, 255, 0.06);
     --shadow: 0 30px 70px -28px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.4);
 
     --field-bg: rgba(255, 255, 255, 0.06);
@@ -174,9 +178,9 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: inherit;
   pointer-events: none;
   background:
-    radial-gradient(520px circle at var(--mx, 20%) var(--my, -10%), var(--glass-shine), transparent 45%),
+    radial-gradient(420px circle at var(--mx, 20%) var(--my, -10%), var(--glass-glow), transparent 70%),
     linear-gradient(180deg, var(--glass-shine), transparent 38%);
-  opacity: 0.9;
+  opacity: 0.8;
   transition: opacity 0.4s ease;
 }
 /* refractive edge: a gradient hairline drawn only on the border */
@@ -392,12 +396,12 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: radial-gradient(120px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.55), transparent 60%);
+  background: radial-gradient(90px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.2), transparent 75%);
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.5s ease;
 }
 .btn:hover::before { opacity: 1; }
-.btn:hover { transform: translateY(-1px) scale(1.025); }
+.btn:hover { transform: translateY(-1px) scale(1.01); }
 .btn:active { transform: scale(0.955); transition-duration: 0.12s; }
 
 .btn-primary {
@@ -607,29 +611,79 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
 }
 .timeline-status { color: var(--text-2); font-weight: 500; }
 
-/* ---------- more tools (collapsed) ---------- */
-.advanced { margin-top: 28px; }
-.advanced > summary {
-  list-style: none;
-  display: flex;
-  width: fit-content;
-  margin: 0 auto;
-}
-.advanced > summary::-webkit-details-marker { display: none; }
-.advanced > summary::after {
-  content: "";
+/* ---------- Tools drawer with frosted "blind" fold ----------
+   Close: the blind drops over the panels (0.38s), content blurs, then the height folds away.
+   Open:  the height unfolds, the blind lifts upward and the content comes into focus.
+   Transitions take the delays of the state being entered, so each direction gets its own choreography. */
+.tools { margin-top: 28px; }
+.tools-toggle { display: flex; margin: 0 auto; }
+.tools-chevron {
   width: 7px;
   height: 7px;
   margin-left: 2px;
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
   transform: translateY(-2px) rotate(45deg);
-  transition: transform 0.4s var(--spring);
+  transition: transform 0.45s var(--spring);
 }
-.advanced[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
-.advanced[open] > .panel { animation: pop 0.6s var(--ease-out) both; }
-.advanced[open] > .panel:nth-of-type(2) { animation-delay: 60ms; }
-.advanced[open] > .panel:nth-of-type(3) { animation-delay: 120ms; }
+.tools[data-open="true"] .tools-chevron { transform: translateY(2px) rotate(-135deg); }
+
+.tools-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  /* closing: wait for the blind, then fold; hide only after the fold finishes */
+  transition: grid-template-rows 0.55s var(--ease-out) 0.34s, visibility 0s linear 0.9s;
+}
+.tools[data-open="true"] .tools-body {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 0.7s var(--ease-out) 0s, visibility 0s linear 0s;
+}
+.tools-inner {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  /* room for panel shadows and focus rings inside the clipped area (padding lives on the content so 0fr folds to 0) */
+  margin: 0 -24px;
+}
+.tools-content {
+  padding: 0 24px 40px;
+  opacity: 0.35;
+  filter: blur(10px);
+  transform: scale(0.985);
+  transform-origin: top center;
+  transition: opacity 0.35s ease, filter 0.35s ease, transform 0.5s var(--ease-out);
+}
+.tools[data-open="true"] .tools-content {
+  opacity: 1;
+  filter: none;
+  transform: none;
+  transition: opacity 0.5s ease 0.22s, filter 0.6s ease 0.22s, transform 0.7s var(--ease-out) 0.1s;
+}
+
+/* the blind: frosted glass with faint horizontal slats */
+.tools-blind {
+  position: absolute;
+  inset: 0 24px 40px;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: var(--radius-xl);
+  background:
+    repeating-linear-gradient(180deg, var(--blind-slat) 0 1px, transparent 1px 26px),
+    linear-gradient(180deg, var(--glass-strong), var(--glass));
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: inset 0 1px 0 var(--glass-shine);
+  transform: scaleY(1);
+  transform-origin: top center;
+  transition: transform 0.38s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.2s ease 0.3s;
+}
+.tools[data-open="true"] .tools-blind {
+  transform: scaleY(0);
+  transform-origin: bottom center;
+  transition: transform 0.62s cubic-bezier(0.65, 0, 0.35, 1) 0.16s;
+}
 
 /* ---------- responsive ---------- */
 @media (max-width: 640px) {
@@ -646,6 +700,8 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
   }
   .blob { animation: none; }
 }
