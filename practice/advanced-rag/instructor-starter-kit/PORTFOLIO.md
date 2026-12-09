@@ -78,9 +78,14 @@ specialist (Chat 모델) → answer + sources + usage
 - 원문 대조: L01·L02 답변의 점검 항목·교체 조건이 PDF 3페이지 원문과 일치
 
 ## 8. 배포
-- Vercel Preview: (URL 기입)
-- Preview는 MOCK 전용 (LIVE 비활성, 비밀값 미등록)
-- `/api/health`: (결과 기입)
+| 환경 | 커밋 | 확인 결과 |
+|---|---|---|
+| Vercel Preview (`day1-ui`) | d2d2b4d | `/api/health` ok, MOCK prevention, 근거 없음 표시, 토큰 없는 LIVE 요청 403 |
+| Vercel Production (Preview 승격) | d2d2b4d | 위와 동일, 제목·배경 변경 반영 |
+
+- Preview·Production 모두 MOCK 전용 (`LIVE_ENABLED=0`, OpenAI 키와 POC_TOKEN 미등록)
+- Preview는 Vercel 배포 보호(로그인)가 적용됨
+- PR: hodumaru111/ai-agent-practice #1 (강사 리뷰 대기, 미병합)
 
 ## 9. 다음 개선
 - 청킹: 페이지 경계를 넘는 overlap, 불필요한 꼬리 청크 제거, 문장·토큰 단위 분할
