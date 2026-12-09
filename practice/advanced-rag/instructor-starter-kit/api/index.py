@@ -175,6 +175,14 @@ def retrieve(s: State):
     embedder = OpenAIEmbeddings(model="text-embedding-3-small", request_timeout=LIVE_TIMEOUT_EMBED_S, max_retries=0,
                                 check_embedding_ctx_length=False,
                                 http_client=counted_client(sent, "embedding", LIVE_TIMEOUT_EMBED_S))
+    if not hybrid:
+        from scripts import personal_db
+        if personal_db.enabled():               # shared project: own DB account + DB_SCHEMA (psycopg), legacy Top-4
+            vector = embedder.embed_query(s["question"])
+            rows = personal_db.match_chunks(vector, 4)
+            if any(not all(k in r for k in ("id", "source", "page", "content")) for r in rows):
+                raise ValueError("Invalid retrieval result")
+            return {"evidence": rows, "usage": {"embedding_calls": 1, "llm_calls": 0, "http_requests": dict(sent)}}
     db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"],
                        options=SyncClientOptions(postgrest_client_retry=False, postgrest_client_timeout=LIVE_TIMEOUT_DB_S,
                                                  httpx_client=counted_client(sent, "db", LIVE_TIMEOUT_DB_S)))

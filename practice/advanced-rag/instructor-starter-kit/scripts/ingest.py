@@ -149,11 +149,18 @@ def run(pdf: Path, *, approved: bool, dry_run: bool = False, strategy: str = "au
         dim = embedding_dim if embedding_dim is not None else EMBEDDING_DIM
     else:
         model, dim = embedder_factory(), embedding_dim
-    if db_factory is default_db:
-        db = default_db(client=http_client(db_counter, http_transport))
-        rep.db_http_requests = 0
+    from scripts import personal_db
+    if personal_db.enabled() and db_factory is default_db:   # injected fakes (tests) always win                       # shared project: own DB account + DB_SCHEMA (psycopg)
+        store = personal_db.upsert_chunks
     else:
-        db = db_factory()
+        if db_factory is default_db:
+            db = default_db(client=http_client(db_counter, http_transport))
+            rep.db_http_requests = 0
+        else:
+            db = db_factory()
+
+        def store(batch):
+            return db.table("poc_chunks").upsert(batch).execute()
 
     def counts():
         if rep.embedding_http_requests is not None:
@@ -161,8 +168,7 @@ def run(pdf: Path, *, approved: bool, dry_run: bool = False, strategy: str = "au
         if rep.db_http_requests is not None:
             rep.db_http_requests = db_counter.requests
 
-    code = embed_and_store(rows, model.embed_documents,                     # 9-10
-                           lambda batch: db.table("poc_chunks").upsert(batch).execute(),
+    code = embed_and_store(rows, model.embed_documents, store,             # 9-10
                            dim=dim, progress=rep, batch=BATCH, on_error=counts)
     if code:
         return code, rep
