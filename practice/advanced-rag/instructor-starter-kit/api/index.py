@@ -7,7 +7,6 @@ import uuid
 from typing import TypedDict
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from langgraph.graph import StateGraph, START, END
 
 log = logging.getLogger("instructor_poc")
 
@@ -37,6 +36,7 @@ class State(TypedDict, total=False):
     evidence: list
     answer: str
     usage: dict
+    citations: dict
 
 # LIVE execution controls (B03-25). Read at call time so a separate evaluation process can set them.
 #   CHAT_MAX_TOKENS   output-token cap per LLM call (default 800, allowed 1..4000)
@@ -222,16 +222,10 @@ def build_messages(s: State) -> list:
                "source_materials": materials(s["evidence"])}
     return [("system", HYBRID_SYSTEM), ("human", json.dumps(payload, ensure_ascii=False))]
 
-def specialist(s: State):
-    if not s["live"] or not s.get("evidence"):
-        return {"answer": "검증된 근거가 없어 답변을 보류합니다. 교육용 파일럿입니다."}
-    from langchain_openai import ChatOpenAI
-    import json
-    prior = s.get("usage") or {}
-    sent = dict(prior.get("http_requests") or {})
-    model = ChatOpenAI(model=os.environ["CHAT_MODEL"], timeout=LIVE_TIMEOUT_CHAT_S, max_retries=0, max_tokens=chat_max_tokens(),
-                       http_client=counted_client(sent, "llm", LIVE_TIMEOUT_CHAT_S))
-    msg = model.invoke(build_messages(s))
+ABSTAIN_ANSWER = "검증된 근거가 없어 답변을 보류합니다. 교육용 파일럿입니다."
+
+def read_message(msg) -> dict:
+    """Last LCEL step: AIMessage -> answer text plus the token/finish metadata the API reports in usage."""
     meta = getattr(msg, "usage_metadata", None) or {}
     rmeta = getattr(msg, "response_metadata", None) or {}
     finish = rmeta.get("finish_reason")
@@ -240,25 +234,40 @@ def specialist(s: State):
     reason = (rmeta.get("incomplete_details") or {}).get("reason") if incomplete else None
     details = meta.get("output_token_details") or {}
     answer = message_text(msg)
-    usage = {**prior, "llm_calls": 1, "http_requests": sent, "max_output_tokens": chat_max_tokens(),
-             "input_tokens": meta.get("input_tokens"), "output_tokens": meta.get("output_tokens"),
-             "reasoning_tokens": details.get("reasoning"),
-             "finish_reason": finish if isinstance(finish, str) else None,
-             "incomplete_reason": reason if isinstance(reason, str) else None,
-             "truncated": finish == "length" or incomplete, "empty_answer": not answer.strip()}
-    return {"answer": answer, "usage": usage}
+    return {"answer": answer, "usage": {
+        "input_tokens": meta.get("input_tokens"), "output_tokens": meta.get("output_tokens"),
+        "reasoning_tokens": details.get("reasoning"),
+        "finish_reason": finish if isinstance(finish, str) else None,
+        "incomplete_reason": reason if isinstance(reason, str) else None,
+        "truncated": finish == "length" or incomplete, "empty_answer": not answer.strip()}}
 
-g = StateGraph(State)
-g.add_node("route", route)
-g.add_node("retrieve", retrieve)
-g.add_node("regulation", specialist)
-g.add_node("prevention", specialist)
-g.add_edge(START, "route")
-g.add_edge("route", "retrieve")
-g.add_conditional_edges("retrieve", lambda s: s["route"], {"regulation":"regulation","prevention":"prevention"})
-g.add_edge("regulation", END)
-g.add_edge("prevention", END)
-graph = g.compile()
+def specialist(s: State):
+    # Early return: MOCK, or no evidence -> abstain without building or calling a model (llm_calls stays 0).
+    if not s["live"] or not s.get("evidence"):
+        return {"answer": ABSTAIN_ANSWER}
+    from langchain_openai import ChatOpenAI
+    from api.lcel_answer import REJECTED_ANSWER, build_answer_chain, check_citations
+    prior = s.get("usage") or {}
+    sent = dict(prior.get("http_requests") or {})
+    model = ChatOpenAI(model=os.environ["CHAT_MODEL"], timeout=LIVE_TIMEOUT_CHAT_S, max_retries=0, max_tokens=chat_max_tokens(),
+                       http_client=counted_client(sent, "llm", LIVE_TIMEOUT_CHAT_S))
+    result = build_answer_chain(model, read_message).invoke(build_messages(s))
+    citations = check_citations(result["answer"], s["evidence"])
+    answer = REJECTED_ANSWER if citations["status"] == "rejected" else result["answer"]
+    usage = {**prior, "llm_calls": 1, "http_requests": sent, "max_output_tokens": chat_max_tokens(), **result["usage"]}
+    return {"answer": answer, "usage": usage, "citations": citations}
+
+class Pipeline:
+    """route -> retrieve -> specialist as plain Python calls (Chapter 02 B5 replaces the LangGraph StateGraph,
+    whose two route branches both led to the same specialist). invoke() keeps the old graph.invoke signature."""
+
+    def invoke(self, state: State, config=None) -> State:
+        s: State = dict(state)
+        for step in (route, retrieve, specialist):
+            s.update(step(s))
+        return s
+
+graph = Pipeline()
 
 @app.get("/api/health")
 def health():
@@ -281,6 +290,8 @@ def query(body: Query, authorization: str = Header(default="")):
                            **({"material":r.get("material")} if "material" in r else {})}
                           for r in evidence],
                "usage":result.get("usage") or {"embedding_calls":0,"llm_calls":0}}
+        if "citations" in result:  # added field (B5): only when a model answered; existing fields are unchanged
+            out["citations"] = result["citations"]
         if any("material" in r for r in evidence):  # hybrid: tell the user what kind of material the answer rests on
             from scripts.evidence import materials
             out["materials"] = materials(evidence)
