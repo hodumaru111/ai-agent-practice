@@ -616,10 +616,18 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
 .timeline-status { color: var(--text-2); font-weight: 500; }
 
 /* ---------- Tools drawer with frosted glass veil ----------
-   Close: a translucent glass veil slides down over the panels, content softens, then the height folds away.
+   Height, veil and content move together on one curve (no staged pauses), so folding reads as a single gesture.
+   Close: the veil slides down as the height folds and the content softens and sinks toward the button.
    Open:  the height unfolds while the veil slides up (a thin light edge leads it) and the content comes into focus.
-   Transitions take the delays of the state being entered, so each direction gets its own choreography. */
-.tools { margin-top: 28px; }
+   Transitions take the timing of the state being entered, so each direction gets its own duration. */
+.tools {
+  margin-top: 28px;
+  /* The panels are much taller than the screen, so only the first part of an unfold (and the last part of a fold)
+     is visible. A soft-start, soft-end curve keeps those visible parts from snapping. */
+  --fold-ease: cubic-bezier(0.45, 0, 0.15, 1);
+  --fold-open: 0.7s;
+  --fold-close: 0.5s;
+}
 .tools-toggle { display: flex; margin: 0 auto; }
 .tools-chevron {
   width: 7px;
@@ -636,13 +644,13 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  /* closing: wait for the blind, then fold; hide only after the fold finishes */
-  transition: grid-template-rows 0.4s var(--ease-out) 0.22s, visibility 0s linear 0.62s;
+  /* closing: fold right away; hide only after the fold finishes */
+  transition: grid-template-rows var(--fold-close) var(--fold-ease), visibility 0s linear var(--fold-close);
 }
 .tools[data-open="true"] .tools-body {
   grid-template-rows: 1fr;
   visibility: visible;
-  transition: grid-template-rows 0.45s var(--ease-out) 0s, visibility 0s linear 0s;
+  transition: grid-template-rows var(--fold-open) var(--fold-ease), visibility 0s linear 0s;
 }
 .tools-inner {
   position: relative;
@@ -653,23 +661,27 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
 }
 .tools-content {
   padding: 0 24px 40px;
-  opacity: 0.6;
+  opacity: 0.5;
   filter: blur(4px);
-  transform: scale(0.99);
+  transform: translateY(-14px) scale(0.98);
   transform-origin: top center;
-  transition: opacity 0.25s ease, filter 0.25s ease, transform 0.35s var(--ease-out);
+  transition: opacity calc(var(--fold-close) * 0.6) ease, filter calc(var(--fold-close) * 0.6) ease,
+              transform var(--fold-close) var(--fold-ease);
 }
 .tools[data-open="true"] .tools-content {
   opacity: 1;
   filter: none;
   transform: none;
-  transition: opacity 0.35s ease 0.1s, filter 0.4s ease 0.1s, transform 0.45s var(--ease-out);
+  transition: opacity calc(var(--fold-open) * 0.6) ease 0.05s, filter calc(var(--fold-open) * 0.75) var(--fold-ease),
+              transform var(--fold-open) var(--fold-ease);
 }
 
 /* the veil: translucent frosted glass; the background and content stay faintly visible through it */
 .tools-blind {
   position: absolute;
-  inset: 0 24px 40px;
+  /* only as tall as what can be on screen: a veil the full height of the panels would clear the visible part too late */
+  inset: 0 24px auto;
+  height: min(calc(100% - 40px), 70vh);
   z-index: 2;
   pointer-events: none;
   border-radius: var(--radius-xl);
@@ -678,7 +690,7 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
   backdrop-filter: blur(14px) saturate(170%);
   box-shadow: inset 0 1px 0 var(--glass-shine);
   transform: translateY(0);
-  transition: transform 0.28s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform var(--fold-close) var(--fold-ease);
 }
 /* the leading light edge, like the rim of a glass sheet */
 .tools-blind::after {
@@ -693,7 +705,7 @@ textarea.field { min-height: 120px; resize: vertical; line-height: 1.55; }
 }
 .tools[data-open="true"] .tools-blind {
   transform: translateY(-104%);
-  transition: transform 0.42s cubic-bezier(0.65, 0, 0.35, 1) 0.04s;
+  transition: transform var(--fold-open) var(--fold-ease);
 }
 
 /* ---------- responsive ---------- */

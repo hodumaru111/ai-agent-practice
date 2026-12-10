@@ -1,5 +1,5 @@
 ﻿import CrudPanel from './CrudPanel.jsx';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 
@@ -328,15 +328,33 @@ function AgentPanel() {
   );
 }
 
-// Collapsible Tools section. Panels stay mounted so their state survives toggling; closing drops a frosted
-// "blind" over them before the height folds away, opening lifts the blind while the content comes into focus.
+// Collapsible Tools section. Panels stay mounted so their state survives toggling; a frosted glass veil
+// moves together with the height (down while folding, up while unfolding) and the content comes into focus.
 // All motion is CSS (see .tools in styles.css); `inert` keeps the hidden panels out of focus and the a11y tree.
+// When opened low on the screen, the page glides up so the unfolding panels are actually in view.
 function ToolsDrawer() {
   const [open, setOpen] = useState(false);
+  const sectionRef = useRef(null);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (!next) return;
+    // wait until the unfold has made the page tall enough to scroll, then glide the button up to ~a quarter of the screen
+    setTimeout(() => {
+      const el = sectionRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const target = window.innerHeight * 0.25;
+      if (top > window.innerHeight * 0.45) {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollBy({ top: top - target, behavior: reduce ? 'auto' : 'smooth' });
+      }
+    }, 140);
+  };
   return (
-    <section className="tools" data-open={open}>
+    <section className="tools" data-open={open} ref={sectionRef}>
       <button type="button" className="btn btn-glass tools-toggle" aria-expanded={open} aria-controls="tools-panel"
-              onClick={() => setOpen((v) => !v)}>
+              onClick={toggle}>
         Tools · Agent · PDF · DB
         <span className="tools-chevron" aria-hidden="true" />
       </button>
