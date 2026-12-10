@@ -1,13 +1,16 @@
 """Personal-schema RAG storage for shared Supabase projects.
 
 Connects with the student's own DB account (DB_* env vars, same pattern as api/crud.py) and only
-touches objects in DB_SCHEMA. No Supabase service role key. Enabled by RAG_DB_BACKEND=personal.
+touches objects in DB_SCHEMA. No Supabase service role key. Enabled by RAG_DB_BACKEND=personal
+(or its alias RAG_DB_BACKEND=postgres).
 """
 import os
 
+ENABLED_VALUES = frozenset({"personal", "postgres"})
+
 
 def enabled() -> bool:
-    return os.getenv("RAG_DB_BACKEND", "").strip().lower() == "personal"
+    return os.getenv("RAG_DB_BACKEND", "").strip().lower() in ENABLED_VALUES
 
 
 def _schema() -> str:
