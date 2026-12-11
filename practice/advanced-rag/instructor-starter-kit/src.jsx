@@ -332,40 +332,104 @@ function AgentPanel() {
 // moves together with the height (down while folding, up while unfolding) and the content comes into focus.
 // All motion is CSS (see .tools in styles.css); `inert` keeps the hidden panels out of focus and the a11y tree.
 // When opened low on the screen, the page glides up so the unfolding panels are actually in view.
+const FOLD = { open: 360, close: 280, ease: 'cubic-bezier(0.4, 0, 0.2, 1)' };
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function ToolsDrawer() {
   const [open, setOpen] = useState(false);
-  const sectionRef = useRef(null);
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    if (!next) return;
-    // wait until the unfold has made the page tall enough to scroll, then glide the button up to ~a quarter of the screen
-    setTimeout(() => {
-      const el = sectionRef.current;
-      if (!el) return;
-      const top = el.getBoundingClientRect().top;
-      const target = window.innerHeight * 0.25;
-      if (top > window.innerHeight * 0.45) {
-        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        window.scrollBy({ top: top - target, behavior: reduce ? 'auto' : 'smooth' });
-      }
-    }, 140);
+  const openRef = useRef(false);
+  const bodyRef = useRef(null);
+  const toggleRef = useRef(null);
+  const scrollRaf = useRef(0);
+
+  const cancelScroll = () => {
+    if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
+    scrollRaf.current = 0;
   };
+  // a wheel, touch or key press during the reveal scroll wins over it
+  useEffect(() => {
+    const events = ['wheel', 'touchstart', 'keydown'];
+    events.forEach((e) => window.addEventListener(e, cancelScroll, { passive: true }));
+    return () => events.forEach((e) => window.removeEventListener(e, cancelScroll));
+  }, []);
+
+  // After an open: only if the top 96px of the panel are still below the screen, scroll the minimum distance (180ms).
+  const revealIfHidden = () => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const hidden = body.getBoundingClientRect().top + 96 - window.innerHeight;
+    if (hidden <= 0) return;
+    if (prefersReducedMotion()) { window.scrollBy(0, hidden); return; }
+    const from = window.scrollY;
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.min((now - t0) / 180, 1);
+      window.scrollTo(0, from + hidden * (1 - Math.pow(1 - p, 3)));
+      scrollRaf.current = p < 1 ? requestAnimationFrame(step) : 0;
+    };
+    cancelScroll();
+    scrollRaf.current = requestAnimationFrame(step);
+  };
+
+  const settle = () => {
+    const body = bodyRef.current;
+    body.style.transition = '';
+    if (openRef.current) {
+      body.style.height = 'auto';            // follows content and width changes from now on
+      body.dataset.settled = 'open';
+      revealIfHidden();
+    } else {
+      body.dataset.settled = 'closed';
+    }
+  };
+
+  const toggle = () => {
+    const body = bodyRef.current;
+    const next = !openRef.current;
+    if (!next && body.contains(document.activeElement)) toggleRef.current.focus();
+    openRef.current = next;
+    setOpen(next);
+    cancelScroll();
+    // start from the height on screen right now, so a click mid-move reverses smoothly instead of jumping
+    const from = body.getBoundingClientRect().height;
+    // layout height of the surface (offsetHeight ignores the hinge tilt; scrollHeight would measure the tilted,
+    // perspective-shortened box and the panel would jump when it switches to auto)
+    const to = next ? body.firstElementChild.offsetHeight : 0;
+    delete body.dataset.settled;
+    if (prefersReducedMotion() || from === to) {
+      body.style.height = `${to}px`;
+      settle();
+      return;
+    }
+    body.style.transition = 'none';
+    body.style.height = `${from}px`;
+    void body.offsetHeight;                  // commit the start height before transitioning
+    body.style.transition = `height ${next ? FOLD.open : FOLD.close}ms ${FOLD.ease}`;
+    body.style.height = `${to}px`;
+  };
+
+  const onTransitionEnd = (e) => {
+    if (e.target === bodyRef.current && e.propertyName === 'height') settle();
+  };
+
   return (
-    <section className="tools" data-open={open} ref={sectionRef}>
-      <button type="button" className="btn btn-glass tools-toggle" aria-expanded={open} aria-controls="tools-panel"
-              onClick={toggle}>
+    <section className="tools" data-open={open}>
+      <button ref={toggleRef} type="button" className="btn btn-glass tools-toggle" aria-expanded={open}
+              aria-controls="tools-panel" onClick={toggle}>
         Tools · Agent · PDF · DB
-        <span className="tools-chevron" aria-hidden="true" />
+        <svg className="tools-chevron" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" strokeWidth="1.75"
+                strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
-      <div id="tools-panel" className="tools-body" inert={!open}>
-        <div className="tools-inner">
+      <div id="tools-panel" ref={bodyRef} className="tools-body" inert={!open} aria-hidden={!open}
+           data-settled="closed" onTransitionEnd={onTransitionEnd}>
+        <div className="tools-surface">
           <div className="tools-content">
             <AgentPanel />
             <DocumentRegistration />
             <CrudPanel />
           </div>
-          <span className="tools-blind" aria-hidden="true" />
         </div>
       </div>
     </section>
